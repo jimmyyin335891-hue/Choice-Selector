@@ -1227,185 +1227,77 @@ def mystery_pick(state: State) -> Page:
 
 @route
 def compare(state: State) -> Page:
-    """Display the Compare Scores page."""
+    """Display a rating box beside each choice."""
 
     if not has_enough_choices(state):
         return show_choice_requirement(state)
 
     content = [
-        *create_page_heading("Compare Scores"),
-
-        Paragraph(
-            "Not sure which choice is best? Rate each option from "
-            "1 to 5. The choice with the highest score wins."
-        ),
-
-        Header("Step 1: Understand the ratings"),
-
-        Paragraph("1 - Not for me"),
-        Paragraph("2 - Not very interested"),
-        Paragraph("3 - It's okay"),
-        Paragraph("4 - I like it"),
-        Paragraph("5 - My top choice"),
-
-        HorizontalRule(),
-
-        Header("Step 2: Rate each choice"),
-
-        Paragraph(
-            "Look at each choice below and decide how much you "
-            "like it. Keep the choices in the order shown."
-        ),
+        *create_page_heading("Compare Scores")
     ]
 
     for index, option in enumerate(state.options):
         content.append(
             Div(
                 [
-                    Header("Choice " + str(index + 1)),
-                    Paragraph(option.name)
+                    Paragraph(option.name),
+                    TextBox(
+                        "score_" + str(index),
+                        option.score if option.score > 0 else "",
+                        "number",
+                        min=1,
+                        max=5
+                    )
                 ],
                 classes="choice-list"
             )
         )
 
-    content.extend([
-        HorizontalRule(),
-
-        Header("Step 3: Enter your scores"),
-
-        Paragraph(
-            "Enter one number from 1 to 5 for each choice. "
-            "Put each number on its own line, following the "
-            "same order as the choices above."
-        ),
-
-        Paragraph(
-            "Example: If your first choice gets 5, your second "
-            "gets 3, and your third gets 4, enter:"
-        ),
-
-        Paragraph("5"),
-        Paragraph("3"),
-        Paragraph("4"),
-
-        TextArea(
-            "scores",
-            state.score_input,
-            rows=max(3, min(len(state.options), 8)),
-            placeholder="Enter one score per line"
-        ),
-
-        Paragraph(state.message),
-
-        Button("Calculate My Results", "calculate_compare")
-    ])
+    content.append(Paragraph(state.message))
+    content.append(Button("Compare Scores", "calculate_compare"))
 
     if (
         state.selected_method == "Compare Scores"
         and state.result != ""
     ):
-        content.extend([
-            HorizontalRule(),
-            Header("Your Results"),
-            Paragraph(
-                "Here is how each of your choices scored:"
-            )
-        ])
-
-        for index, option in enumerate(state.options):
-            content.append(
-                Div(
-                    [
-                        Header(option.name),
-                        Paragraph(
-                            "Rating: " + str(option.score) + " out of 5"
-                        )
-                    ],
-                    classes="choice-list"
-                )
-            )
-
         content.append(
             Div(
                 [
-                    Header("Your Best Choice"),
+                    Header("Highest Score"),
                     Header(state.result)
                 ],
                 classes="result-area"
             )
         )
 
-        if state.result.startswith("Tie between:"):
-            content.append(
-                Paragraph(
-                    "You have a tie! These choices received "
-                    "the same highest score."
-                )
-            )
-
     content.extend(create_navigation())
     return Page(state, content)
 
 
 @route
-def calculate_compare(
-    state: State,
-    scores: str
-) -> Page:
-    """Check the scores and calculate the highest-rated choice."""
-
-    state.score_input = scores
-    state.message = ""
-
-    # Allow either one score per line or comma-separated scores.
-    normalized_scores = scores.replace(",", "\n")
-
-    if normalized_scores.strip() == "":
-        score_parts = []
-    else:
-        score_parts = [
-            part.strip()
-            for part in normalized_scores.strip().splitlines()
-            if part.strip() != ""
-        ]
-
-    # Make sure the user entered one score for every choice.
-    if len(score_parts) != len(state.options):
-        state.message = (
-            "You have " + str(len(score_parts)) + " scores, but "
-            + str(len(state.options)) + " choices. Please enter "
-            "one score for every choice."
-        )
-        return compare(state)
+def calculate_compare(state: State, **scores: str) -> Page:
+    """Validate ratings and find the highest-scoring choice."""
 
     converted_scores = []
 
-    # Check that every score is a whole number from 1 to 5.
-    for index, part in enumerate(score_parts):
+    for index, option in enumerate(state.options):
+        value = scores.get("score_" + str(index), "")
+
         try:
-            score = int(part)
-        except ValueError:
-            state.message = (
-                "The score for Choice " + str(index + 1)
-                + " must be a whole number from 1 to 5."
-            )
+            score = int(value)
+        except (ValueError, TypeError):
+            state.message = "Enter a rating from 1 to 5 for every choice."
             return compare(state)
 
         if score < MINIMUM_SCORE or score > MAXIMUM_SCORE:
-            state.message = (
-                "The score for Choice " + str(index + 1)
-                + " must be between 1 and 5."
-            )
+            state.message = "Ratings must be between 1 and 5."
             return compare(state)
 
         converted_scores.append(score)
 
-    # Save each score with its matching choice.
     for index, option in enumerate(state.options):
         option.score = converted_scores[index]
 
-    # Find the highest score.
     highest_score = max(converted_scores)
     winners = []
 
@@ -1415,7 +1307,6 @@ def calculate_compare(
 
     state.selected_method = "Compare Scores"
 
-    # Display one winner or explain that there is a tie.
     if len(winners) == 1:
         state.result = winners[0]
     else:
@@ -1425,6 +1316,7 @@ def calculate_compare(
     add_result_to_history(state)
 
     return compare(state)
+
 
 
 
