@@ -1236,83 +1236,115 @@ def compare(state: State) -> Page:
         *create_page_heading("Compare Scores"),
 
         Paragraph(
-            "Rate each choice from 1 to 5 based on "
-            "how much you want that option."
+            "Not sure which choice is best? Rate each option from "
+            "1 to 5. The choice with the highest score wins."
         ),
 
-        Paragraph(
-            "A score of 1 means you like the choice the least. "
-            "A score of 5 means you like it the most."
-        ),
+        Header("Step 1: Understand the ratings"),
 
-        Header("Your Choices"),
-
-        NumberedList(get_option_names(state)),
+        Paragraph("1 - Not for me"),
+        Paragraph("2 - Not very interested"),
+        Paragraph("3 - It's okay"),
+        Paragraph("4 - I like it"),
+        Paragraph("5 - My top choice"),
 
         HorizontalRule(),
 
-        Header("Enter Your Scores"),
+        Header("Step 2: Rate each choice"),
 
         Paragraph(
-            "Enter exactly one score for each choice. "
-            "Keep the scores in the same order as the list."
+            "Look at each choice below and decide how much you "
+            "like it. Keep the choices in the order shown."
+        ),
+    ]
+
+    for index, option in enumerate(state.options):
+        content.append(
+            Div(
+                [
+                    Header("Choice " + str(index + 1)),
+                    Paragraph(option.name)
+                ],
+                classes="choice-list"
+            )
+        )
+
+    content.extend([
+        HorizontalRule(),
+
+        Header("Step 3: Enter your scores"),
+
+        Paragraph(
+            "Enter one number from 1 to 5 for each choice. "
+            "Put each number on its own line, following the "
+            "same order as the choices above."
         ),
 
         Paragraph(
-            "Separate your scores with commas."
+            "Example: If your first choice gets 5, your second "
+            "gets 3, and your third gets 4, enter:"
         ),
 
-        Paragraph(
-            "Example: If your choices are Pizza, Burgers, "
-            "and Tacos, you could enter: 5, 3, 4"
-        ),
+        Paragraph("5"),
+        Paragraph("3"),
+        Paragraph("4"),
 
-        TextBox(
+        TextArea(
             "scores",
             state.score_input,
-            placeholder="Example: 5, 3, 4"
+            rows=max(3, min(len(state.options), 8)),
+            placeholder="Enter one score per line"
         ),
 
         Paragraph(state.message),
 
-        Button("Compare My Scores", "calculate_compare")
-    ]
+        Button("Calculate My Results", "calculate_compare")
+    ])
 
-    # Display the score breakdown after submission.
     if (
         state.selected_method == "Compare Scores"
         and state.result != ""
     ):
-
         content.extend([
             HorizontalRule(),
-
-            Header("Your Score Breakdown")
+            Header("Your Results"),
+            Paragraph(
+                "Here is how each of your choices scored:"
+            )
         ])
 
         for index, option in enumerate(state.options):
-
             content.append(
-                str(index + 1)
-                + ". "
-                + option.name
-                + " — "
-                + str(option.score)
-                + "/5"
+                Div(
+                    [
+                        Header(option.name),
+                        Paragraph(
+                            "Rating: " + str(option.score) + " out of 5"
+                        )
+                    ],
+                    classes="choice-list"
+                )
             )
 
-        content.extend([
+        content.append(
             Div(
                 [
-                    Header("Your Result:"),
+                    Header("Your Best Choice"),
                     Header(state.result)
                 ],
                 classes="result-area"
             )
-        ])
+        )
+
+        if state.result.startswith("Tie between:"):
+            content.append(
+                Paragraph(
+                    "You have a tie! These choices received "
+                    "the same highest score."
+                )
+            )
 
     content.extend(create_navigation())
-
     return Page(state, content)
 
 
@@ -1321,101 +1353,79 @@ def calculate_compare(
     state: State,
     scores: str
 ) -> Page:
-    """
-    Check the scores and calculate the winner.
-
-    The user must enter exactly one whole number
-    between 1 and 5 for every choice.
-    """
+    """Check the scores and calculate the highest-rated choice."""
 
     state.score_input = scores
     state.message = ""
 
-    score_parts = scores.split(",")
+    # Allow either one score per line or comma-separated scores.
+    normalized_scores = scores.replace(",", "\n")
 
-    # Check that the number of scores is correct.
+    if normalized_scores.strip() == "":
+        score_parts = []
+    else:
+        score_parts = [
+            part.strip()
+            for part in normalized_scores.strip().splitlines()
+            if part.strip() != ""
+        ]
+
+    # Make sure the user entered one score for every choice.
     if len(score_parts) != len(state.options):
-
         state.message = (
-            "Please enter exactly one score for every choice."
+            "You have " + str(len(score_parts)) + " scores, but "
+            + str(len(state.options)) + " choices. Please enter "
+            "one score for every choice."
         )
-
         return compare(state)
 
     converted_scores = []
 
-    # Convert each score into an integer.
-    for part in score_parts:
-
-        cleaned_part = part.strip()
-
-        if cleaned_part == "":
-            state.message = (
-                "One of your scores is blank. "
-                "Please fill in every score."
-            )
-
-            return compare(state)
-
+    # Check that every score is a whole number from 1 to 5.
+    for index, part in enumerate(score_parts):
         try:
-            score = int(cleaned_part)
-
+            score = int(part)
         except ValueError:
-
             state.message = (
-                "Please enter whole numbers only."
+                "The score for Choice " + str(index + 1)
+                + " must be a whole number from 1 to 5."
             )
-
             return compare(state)
 
-        # Make sure each score is within the allowed range.
-        if (
-            score < MINIMUM_SCORE
-            or score > MAXIMUM_SCORE
-        ):
-
+        if score < MINIMUM_SCORE or score > MAXIMUM_SCORE:
             state.message = (
-                "Every score must be between 1 and 5."
+                "The score for Choice " + str(index + 1)
+                + " must be between 1 and 5."
             )
-
             return compare(state)
 
         converted_scores.append(score)
 
-    # Save each score in its matching DecisionOption.
+    # Save each score with its matching choice.
     for index, option in enumerate(state.options):
-
         option.score = converted_scores[index]
 
     # Find the highest score.
     highest_score = max(converted_scores)
-
     winners = []
 
-    # Find every choice with the highest score.
     for option in state.options:
-
         if option.score == highest_score:
             winners.append(option.name)
 
     state.selected_method = "Compare Scores"
 
-    # Check whether there is one winner or a tie.
+    # Display one winner or explain that there is a tie.
     if len(winners) == 1:
-
         state.result = winners[0]
-
     else:
-
-        state.result = (
-            "Tie between: " + ", ".join(winners)
-        )
+        state.result = "Tie between: " + ", ".join(winners)
 
     state.message = ""
-
     add_result_to_history(state)
 
     return compare(state)
+
 
 
 # ==================================================
